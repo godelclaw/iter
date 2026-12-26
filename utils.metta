@@ -287,8 +287,9 @@
           (($parsed) (if (json-is-object $parsed) (ok $arguments "") (notdict $arguments "")))
           ($none (invalid $arguments "Invalid tool arguments from model")))))
 
+;; Keep the worker's verdict separate from the text shown to the model.
 (= (invoke_tool $path $arguments $timeout)
    (case (collapse (catch (once (invoke_dynamic $path "run" () (json-parse $arguments) $timeout))))
-         ((((ok $result)) (if (== $result null) "None" $result))
-          (((error $error)) (atomics_to_string ("Tool execution failed: " $error)))
-          ($exception (atomics_to_string ("Tool execution failed: " (repr $exception)))))))
+         ((((ok $result)) (ok (if (== $result null) "None" $result)))
+          (((error $error)) (error (atomics_to_string ("Tool execution failed: " $error))))
+          ($exception (error (atomics_to_string ("Tool execution failed: " (repr $exception))))))))
