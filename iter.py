@@ -211,8 +211,9 @@ def apply_transformation(messages, tools, paths):
     return messages, tools, "\n".join(errors)
 
 
-def apply_scheduler(phase, state, event, tool_calls=()):
+def apply_scheduler(phase, state, event, tool_calls=(), successful_tool_calls=()):
     context = {"state": state, "event": event, "tool_calls": list(tool_calls),
+               "successful_tool_calls": list(successful_tool_calls),
                "instructions": [], "status": "", "wait": None, "stop": False}
     errors = []
     paths = sorted(path for path in (Path("scheduler") / phase).glob("*.py") if not path.name.startswith("_"))
@@ -231,6 +232,10 @@ def apply_scheduler(phase, state, event, tool_calls=()):
                     or "wait" not in candidate
                     or (candidate["wait"] is not None and type(candidate["wait"]) is not int)):
                 raise ValueError("Invalid scheduler context")
+            # Older rules may rebuild the context using only the original fields.
+            successful = candidate.setdefault("successful_tool_calls", context["successful_tool_calls"])
+            if successful != list(successful_tool_calls):
+                raise ValueError("A scheduler rule changed successful_tool_calls")
             context = candidate
             if context["stop"]:
                 break
@@ -349,6 +354,7 @@ while True:
                 tui.retry("No tool call returned; requesting one")
                 retry_message = [{"role": "user", "content": f"[YOUR PREVIOUS RESPONSE CONTAINED NO TOOL CALL AND WAS NOT DELIVERED. CALL AT LEAST ONE TOOL NOW. IF YOU INTENDED THIS CONTENT AS COMMUNICATION, USE send: {message.content!r}]"}]
         experience += [{key: value for key, value in message.model_dump(exclude_none=True).items() if KEEP_REASONING_IN_EPISODE or key not in ("reasoning", "reasoning_details", "reasoning_content")}]
+        successful_tool_calls = []
         for tool_call in message.tool_calls:
             tool_name = tool_call.function.name
             failed = False
@@ -373,6 +379,8 @@ while True:
                 except Exception as error:
                     ret = f"Tool execution failed: {type(error).__name__}: {error}"
                     failed = True
+            if not failed:
+                successful_tool_calls.append(tool_name)
             ret = str(ret)
             if len(ret) > MAX_TOOL_OUTPUT_CHARS:
                 ret = ret[:MAX_TOOL_OUTPUT_CHARS] + " [TRUNCATED]"
@@ -380,7 +388,8 @@ while True:
             tui.tool_call(tool_name, tool_arguments, ret, failed)
         history_checkpoint = len(experience) #tool calls succeeded, even on later exception we won't unroll them
         save_experience(experience)
-        scheduling, pending_scheduler_error = apply_scheduler("after", scheduler_state, event_append, [call.function.name for call in message.tool_calls])
+        scheduling, pending_scheduler_error = apply_scheduler("after", scheduler_state, event_append,
+            [call.function.name for call in message.tool_calls], successful_tool_calls)
         scheduler_state = scheduling["state"]
         if scheduling["wait"] is not None:
             pending_event_append = slow_wait_for_input(scheduling["wait"])

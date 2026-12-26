@@ -28,7 +28,8 @@ def schedule(context):
 context fields:
 - state: arbitrary shared dictionary retained across steps (initially empty; not persisted across restarts).
 - event: incoming event text, or empty string (read-only).
-- tool_calls: list of executed tool names in the after phase; empty in before (read-only).
+- tool_calls: names of retained calls in order, including failed attempts. Empty in before (read-only).
+- successful_tool_calls: names of calls that returned successfully, in order with duplicates. Empty in before (read-only).
 - instructions: list of temporary user instruction strings (before phase only, timestamped by the loop).
 - status: optional TUI status text (before phase only).
 - wait: None for no wait or an integer number of seconds of input polling (after phase only).
